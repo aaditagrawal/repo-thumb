@@ -4,6 +4,8 @@ Use Bun 1.4.4. Install with `bun install --frozen-lockfile`, then start the edit
 
 Run `bun run check`, `bun test`, and `bun run build` before submitting a change. Install the test browser once with `bunx playwright install chromium --only-shell`; `bun run test:e2e` exercises the production build. `bun run release:check` runs the full release gate, including formatting and the dependency audit.
 
+For editor state changes, run the [bounded TLA-ts checks](tests/verification/README.md) separately and keep the callback models aligned with `src/main.ts`.
+
 Keep changes focused. Domain and persistence code should stay independent of the DOM. Preview and export must share the same renderer. Changes to the gradient or text placement should include an image comparison, because the supplied artwork is the visual contract.
 
 Use `bun run benchmark` to measure performance against a running production preview on port 4320. State the browser, machine, throttling settings, sample count, and whether caches were cold. Include actual measurements with performance claims.
