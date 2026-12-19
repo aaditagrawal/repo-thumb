@@ -28,6 +28,9 @@ describe("GitHub repository input", () => {
     "github.com.evil.test/owner/repo",
     "/repo",
     "a/..",
+    "A/.git.git",
+    "A/b.GIT.git",
+    "https://github.com/A/b.git.git",
     "a/<script>",
     "a b/repo",
   ])("rejects %s", (input) => {
@@ -46,6 +49,18 @@ describe("portable design recipes", () => {
       showOwner: false,
     };
     expect(validateDesign(JSON.parse(JSON.stringify(value)))).toEqual(value);
+  });
+  test("truncates recipe text without splitting a surrogate pair", () => {
+    const title = "a".repeat(139);
+    const owner = "b".repeat(79);
+    const language = "c".repeat(78) + "🚀";
+    const design = validateDesign({
+      ...defaultDesign,
+      title: title + "🚀",
+      owner: owner + "🚀",
+      language: language + "!",
+    });
+    expect(design).toMatchObject({ title, owner, language });
   });
   test("clamps numeric inputs and rejects invalid colors and fonts", () => {
     const value = validateDesign({

@@ -9,6 +9,146 @@ test.beforeEach(async ({ page }) => {
   ).toBeEnabled();
 });
 
+test("reports only persisted covers as saved", async ({ page }) => {
+  expect(await page.locator("#save-status").textContent()).toBe("Not saved");
+  await page.locator("#title").fill("stored");
+  await expect(page.locator("#save-status")).toHaveText("Saved locally");
+  await page.reload();
+  await expect(page.locator("#title")).toHaveValue("stored");
+  await expect(page.locator("#save-status")).toHaveText("Saved locally");
+});
+
+test("reload restores edits to a shared cover", async ({ page }) => {
+  const link = Buffer.from(
+    JSON.stringify({ repository: "owner/shared" }),
+  ).toString("base64url");
+  await page.goto(`/?source=test#design=${link}`);
+  await expect(page.locator("#title")).toHaveValue("shared");
+  await page.locator("#title").fill("saved edit");
+  await expect(page.locator("#save-status")).toHaveText("Saved locally");
+  await page.reload();
+  expect(await page.locator("#title").inputValue()).toBe("saved edit");
+  expect(new URL(page.url()).search).toBe("?source=test");
+});
+
+test("a late clipboard denial cannot put an old cover in the URL", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () =>
+      new Promise((_, reject) => {
+        window.addEventListener("deny", () => reject(new Error("Denied")), {
+          once: true,
+        });
+      });
+  });
+  await page.locator("#share-button").click();
+  await page.locator("#title").fill("newer edit");
+  await page.evaluate(() => window.dispatchEvent(new Event("deny")));
+  await expect(page.locator("#save-status")).toHaveText("Saved locally");
+  expect(new URL(page.url()).hash).toBe("");
+});
+
+test("reopening the active row during debounce keeps the newest edit", async ({
+  page,
+}) => {
+  await page.locator("#title").fill("stored");
+  await expect(page.locator("#save-status")).toHaveText("Saved locally");
+  await page.evaluate(() => {
+    const title = document.querySelector<HTMLInputElement>("#title")!;
+    title.value = "pending";
+    title.dispatchEvent(new Event("input"));
+    document.querySelector<HTMLButtonElement>(".library-item")!.click();
+  });
+  await expect(page.locator("#save-status")).toHaveText("Saved locally");
+  await page.reload();
+  expect(await page.locator("#title").inputValue()).toBe("pending");
+});
+
+test("out-of-order recipe reads keep the last selection", async ({ page }) => {
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== "first.json") return read.call(this);
+      return new Promise((resolve) =>
+        window.addEventListener(
+          "finish-read",
+          () => resolve(JSON.stringify({ repository: "owner/first" })),
+          { once: true },
+        ),
+      );
+    };
+  });
+  const picker = page.locator("#recipe-file");
+  for (const name of ["first", "second"]) {
+    await picker.setInputFiles({
+      name: `${name}.json`,
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ repository: `owner/${name}` })),
+    });
+  }
+  await expect(page.locator("#title")).toHaveValue("second");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-read")));
+  expect(await page.locator("#title").inputValue()).toBe("second");
+});
+
+test("a cancelled lookup leaves no loading message on restore", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    Object.defineProperty(window, "fetch", {
+      value: (_: string, { signal }: RequestInit) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    });
+  });
+  await page.locator("#load-button").click();
+  await expect(page.locator("#repo-status")).toHaveText("Loading repository…");
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pagehide", { persisted: true }),
+    ),
+  );
+  await expect(page.locator("#load-button")).toBeEnabled();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  expect(await page.locator("#repo-status").isHidden()).toBe(true);
+});
+
+test("finishing a PNG cannot enable download before the next preview", async ({
+  page,
+}) => {
+  const state = await page.evaluate(async () => {
+    const download =
+      document.querySelector<HTMLButtonElement>("#download-button")!;
+    const title = document.querySelector<HTMLInputElement>("#title")!;
+    const encoder = new Promise<BlobCallback>((resolve) => {
+      HTMLCanvasElement.prototype.toBlob = (callback) => resolve(callback);
+    });
+    download.click();
+    const finish = await encoder;
+    // Observe after the export's finally block, before the edit's scheduled frame.
+    const beforeRender = new Promise((resolve) =>
+      requestAnimationFrame(() =>
+        resolve({
+          disabled: download.disabled,
+          label: download.querySelector("span")?.textContent,
+        }),
+      ),
+    );
+    title.value = "new preview";
+    title.dispatchEvent(new Event("input"));
+    finish(null);
+    return beforeRender;
+  });
+  expect(state).toEqual({ disabled: true, label: "Download PNG" });
+  await expect(page.locator("#download-button")).toBeEnabled();
+});
+
 test("renders, shuffles colors, edits text, and keeps the layout inside the viewport", async ({
   page,
 }) => {
