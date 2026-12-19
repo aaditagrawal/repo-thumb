@@ -11,10 +11,11 @@ let staleResult = false;
 export function start(kind: "github" | "file") {
   if (disposed || pending.length === 2 || (kind === "github" && loading))
     return;
+  if (kind === "file") cancelRequest();
   latest = pending.length;
+  owner = pending.length;
   pending.push(kind);
   if (kind === "github") {
-    owner = latest;
     loading = true;
     loadingMessage = true;
   }
@@ -22,6 +23,7 @@ export function start(kind: "github" | "file") {
 
 function cancelRequest() {
   owner = -1;
+  if (loading) loadingMessage = false;
   loading = false;
 }
 
@@ -36,10 +38,9 @@ export function finish(slot: 0 | 1, success: boolean) {
   const kind = pending[slot];
   if (!kind) return;
   pending[slot] = "";
+  if (owner !== slot || disposed) return;
   if (kind === "github") {
-    if (owner !== slot) return;
     loading = false;
-    if (disposed) return;
     loadingMessage = false;
   }
   // A success replaces the design, a failure surfaces an error.
@@ -53,6 +54,7 @@ export function finish(slot: 0 | 1, success: boolean) {
 export function pageHide() {
   disposed = true;
   latest = -1;
+  cancelRequest();
 }
 
 export function restore() {

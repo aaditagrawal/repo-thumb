@@ -28,7 +28,7 @@ export function download() {
 export function finishExport() {
   if (!exporting) return;
   exporting = false;
-  disabled = false;
+  disabled = !rendered;
 }
 
 export const downloadOnlyReadyPreview = () =>

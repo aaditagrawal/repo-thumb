@@ -46,6 +46,7 @@ const numberSettings = [
 const colorSettings = ["color", "highlight", "background", "text"] as const;
 let design: Design = library.active ?? { ...defaultDesign };
 let renderVersion = 0;
+let renderedVersion = 0;
 let frame = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let requestVersion = 0;
@@ -66,6 +67,9 @@ if (linked) {
     );
   }
 }
+if (!library.available) saveStatus.textContent = "Export a recipe to save";
+else if (design === library.active) saveStatus.textContent = "Saved locally";
+
 for (const language of Object.keys(languageLogos)) {
   const option = document.createElement("option");
   option.value = language;
@@ -148,9 +152,7 @@ function refreshLibrary(): void {
     libraryElement,
     entries,
     design.repository,
-    (next) => {
-      changeDesign(next);
-    },
+    (next) => openRepository(next.repository),
     (next) => {
       if (next.repository.toLowerCase() === design.repository.toLowerCase()) {
         clearTimeout(saveTimer);
@@ -159,11 +161,15 @@ function refreshLibrary(): void {
       }
       library.remove(next.repository);
       refreshLibrary();
-      toast("Saved design removed.");
+      toast(
+        library.available
+          ? "Saved design removed."
+          : "Removed in this tab only.",
+      );
     },
   );
   element("design-count", HTMLSpanElement).textContent = entries.length
-    ? `${entries.length} saved locally`
+    ? `${entries.length} ${library.available ? "saved locally" : "in this tab"}`
     : "In this browser";
 }
 
@@ -189,6 +195,7 @@ function scheduleRender(save = true): void {
         .then(() => {
           if (version !== renderVersion || disposed) return;
           const info = render(canvas, snapshot);
+          renderedVersion = version;
           element("render-status", HTMLSpanElement).textContent =
             `1280 × 640 · PNG${info.fontSize < snapshot.fontSize ? " · Auto-fit" : ""}`;
           downloadButton.disabled = exporting;
@@ -201,6 +208,11 @@ function scheduleRender(save = true): void {
         });
     });
   if (save) {
+    if (
+      location.hash &&
+      new URLSearchParams(location.hash.slice(1)).has("design")
+    )
+      history.replaceState(null, "", location.pathname + location.search);
     clearTimeout(saveTimer);
     saveStatus.textContent = "Saving…";
     saveTimer = setTimeout(persist, 450);
@@ -217,6 +229,7 @@ function setRepositoryStatus(message = "", error = false): void {
 function cancelRequest(): void {
   requestVersion++;
   requestController?.abort();
+  if (loadingRepository) setRepositoryStatus();
   loadingRepository = false;
   button("load-button").disabled = false;
   repoInput.disabled = false;
@@ -233,8 +246,16 @@ function changeDesign(next: Design): void {
   setRepositoryStatus();
   manualButton.hidden = true;
   scheduleRender();
-  if (location.hash)
-    history.replaceState(null, "", location.pathname + location.search);
+}
+
+function openRepository(repository: string, language = ""): void {
+  const pending =
+    saveTimer && design.repository.toLowerCase() === repository.toLowerCase();
+  changeDesign(
+    pending
+      ? design
+      : (library.get(repository) ?? designFor(repository, language)),
+  );
 }
 
 async function loadRepository(): Promise<void> {
@@ -261,10 +282,7 @@ async function loadRepository(): Promise<void> {
   try {
     const data = await fetchRepository(repository, requestController.signal);
     if (request !== requestVersion || disposed) return;
-    changeDesign(
-      library.get(data.full_name) ??
-        designFor(data.full_name, data.language ?? ""),
-    );
+    openRepository(data.full_name, data.language ?? "");
   } catch (error) {
     if (request !== requestVersion || disposed) return;
     setRepositoryStatus(
@@ -292,8 +310,7 @@ element("repository-form", HTMLFormElement).addEventListener(
 );
 manualButton.addEventListener("click", () => {
   try {
-    const repository = parseRepository(repoInput.value);
-    changeDesign(library.get(repository) ?? designFor(repository));
+    openRepository(parseRepository(repoInput.value));
   } catch (error) {
     setRepositoryStatus(
       error instanceof Error ? error.message : "Enter owner/repository.",
@@ -392,7 +409,7 @@ downloadButton.addEventListener("click", async () => {
     toast(error instanceof Error ? error.message : "Export failed. Try again.");
   } finally {
     exporting = false;
-    downloadButton.disabled = false;
+    downloadButton.disabled = renderedVersion !== renderVersion;
     if (label) label.textContent = "Download PNG";
   }
 });
@@ -410,28 +427,34 @@ input("recipe-file").addEventListener("change", async (event) => {
   const picker = event.target,
     file = picker.files?.[0];
   if (!file) return;
+  picker.value = "";
+  cancelRequest();
+  const request = requestVersion;
   try {
     if (file.size > MAX_RECIPE_BYTES)
       throw new Error("Choose a recipe under 20 KB.");
-    changeDesign(parseRecipe(await file.text()));
+    const text = await file.text();
+    if (request !== requestVersion || disposed) return;
+    changeDesign(parseRecipe(text));
     toast("Recipe imported.");
   } catch (error) {
+    if (request !== requestVersion || disposed) return;
     toast(
       error instanceof Error
         ? error.message
         : "This recipe could not be imported.",
     );
-  } finally {
-    picker.value = "";
   }
 });
 button("share-button").addEventListener("click", async () => {
   const url = new URL(location.href);
-  url.hash = new URLSearchParams({ design: encodeDesign(design) }).toString();
+  const encoded = encodeDesign(design);
+  url.hash = new URLSearchParams({ design: encoded }).toString();
   try {
     await navigator.clipboard.writeText(url.toString());
     toast("Design link copied.");
   } catch {
+    if (disposed || encoded !== encodeDesign(design)) return;
     history.replaceState(null, "", url);
     toast("Copy the design link from your address bar.");
   }
@@ -441,7 +464,7 @@ window.addEventListener("pagehide", () => {
   disposed = true;
   cancelAnimationFrame(frame);
   frame = 0;
-  requestController?.abort();
+  cancelRequest();
   if (saveTimer) {
     clearTimeout(saveTimer);
     persist();

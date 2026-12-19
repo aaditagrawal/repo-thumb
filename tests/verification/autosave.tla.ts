@@ -12,10 +12,11 @@ export function open(source: "default" | "saved" | "link") {
   if (source === "saved") saved = "original";
   if (source === "link") link = "shared";
   draft = link || saved || "default";
-  status = "saved";
+  status = draft === saved ? "saved" : "unsaved";
 }
 
 function scheduleSave() {
+  link = "";
   status = "saving";
 }
 
@@ -34,11 +35,10 @@ export function persist() {
 
 export function reopen() {
   if (!saved) return;
-  const next = saved;
+  const next = status === "saving" ? draft : saved;
   persist();
   draft = next;
   scheduleSave();
-  link = "";
 }
 
 export function remove() {
@@ -54,7 +54,7 @@ export function beginCopy() {
 
 export function finishCopy(allowed: boolean) {
   if (!copy) return;
-  if (!allowed) link = copy;
+  if (!allowed && copy === draft) link = copy;
   copy = "";
 }
 

@@ -110,6 +110,7 @@ export function parseRepository(input: string): string {
     parts.length !== 2 ||
     !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(parts[0]) ||
     !/^[a-z\d._-]{1,100}$/i.test(parts[1]) ||
+    /\.git$/i.test(parts[1]) ||
     /^\.+$/.test(parts[1])
   ) {
     throw new Error("Use owner/repository, for example aaditagrawal/fc-menu.");
@@ -155,7 +156,9 @@ export function validateDesign(value: unknown): Design {
   const design = designFor(repository);
   for (const key of ["owner", "title", "language"] as const) {
     if (typeof record[key] === "string")
-      design[key] = record[key].slice(0, key === "title" ? 140 : 80);
+      design[key] = record[key]
+        .slice(0, key === "title" ? 140 : 80)
+        .replace(/[\uD800-\uDBFF]$/, "");
   }
   if (!design.title.trim()) throw new Error("Give the thumbnail a title.");
   for (const key of ["color", "highlight", "background", "text"] as const) {
