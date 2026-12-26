@@ -12,4 +12,4 @@ Do not commit account-specific repository inventories, generated cover batches, 
 
 The project uses the MIT license. Fonts and logos retain their own licenses in `THIRD_PARTY_NOTICES.md`.
 
-The Cloudflare beta tooling pins older Undici and Zod releases. `package.json` overrides them with patched versions for GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472, and GHSA-mrhx-c7xc-m3w5. Keep these overrides until an upstream update includes the fixes, and verify both `bun audit` and `bun run deploy:check` when changing them.
+The Cloudflare beta tooling pins older Undici, ws and Zod releases. `package.json` overrides them with patched versions for GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472, GHSA-37g9-w4hg-h9qr and GHSA-mrhx-c7xc-m3w5. Keep these overrides until an upstream update includes the fixes, and verify both `bun audit` and `bun run deploy:check` when changing them.
