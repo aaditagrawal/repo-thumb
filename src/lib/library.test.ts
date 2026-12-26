@@ -31,6 +31,37 @@ describe("saved designs", () => {
       "owner/first",
     ]);
   });
+  test.each(["read", "write"])(
+    "never publishes stale entries after a failed %s",
+    (failure) => {
+      const persisted = storage();
+      const other = new DesignLibrary(persisted);
+      other.save(designFor("owner/deleted"));
+      let blocked = false;
+      const tab = new DesignLibrary({
+        getItem(key) {
+          if (blocked && failure === "read") throw new Error("Blocked");
+          return persisted.getItem(key);
+        },
+        setItem(key, value) {
+          if (blocked && failure === "write") throw new Error("Quota");
+          persisted.setItem(key, value);
+        },
+      });
+      blocked = true;
+      tab.save(designFor("owner/local"));
+      other.remove("owner/deleted");
+      other.save(designFor("owner/new"));
+      blocked = false;
+      tab.save(designFor("owner/another"));
+      expect(new DesignLibrary(persisted).list()).toEqual([
+        designFor("owner/new"),
+      ]);
+      expect(tab.available).toBe(false);
+      expect(tab.get("owner/local")).toBeDefined();
+      expect(tab.get("owner/another")).toBeDefined();
+    },
+  );
   test("preserves the existing v1 library and active repository", () => {
     const design = designFor("owner/project", "TypeScript");
     const library = new DesignLibrary(

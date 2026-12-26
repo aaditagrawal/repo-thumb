@@ -77,7 +77,8 @@ export class DesignLibrary {
   }
 
   private persist(): void {
-    if (!this.storage) return;
+    // Once reads stop, our in-memory snapshot can lag behind other tabs.
+    if (!this.storage || !this.available) return;
     try {
       this.storage.setItem(
         DESIGNS_KEY,
@@ -87,7 +88,6 @@ export class DesignLibrary {
         ACTIVE_KEY,
         this.active?.repository.toLowerCase() ?? "",
       );
-      this.available = true;
     } catch {
       this.available = false;
     }
